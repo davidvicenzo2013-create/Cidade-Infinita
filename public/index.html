@@ -16,6 +16,9 @@ input,button{font-size:16px;border:0;border-radius:10px;padding:10px}
 input{background:rgba(0,0,0,.65);color:#fff;outline:0;min-width:0}
 #msg{flex:1}button{background:#4f8cff;color:#fff}
 #top{position:fixed;top:8px;left:8px;font-size:12px;background:rgba(0,0,0,.6);padding:5px 10px;border-radius:10px}
+#codeBtn{position:fixed;top:8px;right:8px;padding:6px 10px;font-size:14px;background:rgba(0,0,0,.6)}
+#bp{position:fixed;right:8px;bottom:70px;display:none;flex-direction:column;gap:6px}
+#bp button{padding:8px 12px;font-size:14px}
 #login{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,10,12,.9);z-index:5}
 #box{background:#2a2a2e;padding:22px;border-radius:16px;width:min(320px,86vw);text-align:center}
 #box h1{margin:0 0 4px}#box p{margin:0 0 14px;font-size:13px;opacity:.7}
@@ -27,6 +30,8 @@ input{background:rgba(0,0,0,.65);color:#fff;outline:0;min-width:0}
 </head>
 <body>
 <div id="top">Cidade Infinita · <span id="cnt">0</span> online · <span id="day"></span></div>
+<button id="codeBtn">🔑 Código</button>
+<div id="bp"><button id="bPlace">Colocar (E)</button><button id="bRem">Remover (Q)</button><button id="bUp">▲ Altura (R)</button><button id="bDn">▼ Altura (F)</button><button id="bCol">Cor</button></div>
 <div id="hud"><div id="log"></div><div id="row"><input id="msg" maxlength="120" placeholder="Digite e envie…" autocomplete="off"><button id="send">Enviar</button></div></div>
 <div id="login"><div id="box"><h1>Cidade Infinita</h1><p>Escolha seu nome e sua cor</p>
 <input id="nm" maxlength="14" placeholder="Nome do avatar" autocomplete="off"><div id="cols"></div><button class="go" id="go">Entrar</button></div></div>
@@ -41,6 +46,7 @@ const STRUCTURES = [
 ];
 // ======================================================
 const $=id=>document.getElementById(id), COLORS=['#ff5a5f','#ffb347','#f4e04d','#5ad17a','#4f8cff','#b57bff'];
+const BC=[...COLORS,'#dddddd','#555555'];
 let myColor=COLORS[4];
 COLORS.forEach((c,i)=>{const b=document.createElement('button');b.className='sw'+(i==4?' on':'');b.style.background=c;
  b.onclick=()=>{myColor=c;document.querySelectorAll('.sw').forEach(s=>s.classList.remove('on'));b.classList.add('on')};$('cols').appendChild(b)});
@@ -67,6 +73,26 @@ STRUCTURES.forEach(s=>{const m=new THREE.MeshLambertMaterial({color:s.color});le
   if(s.solid)solids.push([x-w/2,z-d/2,x+w/2,z+d/2]);cx+=x;cz+=z;});
  const l=label(s.name+' (dia '+s.day+')');l.scale.set(8,3,1);l.position.set(cx/s.boxes.length,9,cz/s.boxes.length);scene.add(l);});
 
+// ===== Construtor =====
+const bgeo=new THREE.BoxGeometry(2,2,2),bmats={},bm=new Map();
+let builder=false,bi=0,lv=0,cell={x:0,z:0};
+const ghost=new THREE.Mesh(new THREE.BoxGeometry(2.05,2.05,2.05),new THREE.MeshBasicMaterial({color:0xffffff,wireframe:true}));
+ghost.visible=false;scene.add(ghost);
+const bkey=b=>b.x+','+b.y+','+b.z;
+function addBlock(b){if(!BC.includes(b.c)||bm.has(bkey(b)))return;
+ const m=bmats[b.c]||(bmats[b.c]=new THREE.MeshLambertMaterial({color:b.c}));
+ const x=new THREE.Mesh(bgeo,m);x.position.set(b.x*2,b.y*2+1,b.z*2);
+ x.userData.r=[b.x*2-1,b.z*2-1,b.x*2+1,b.z*2+1];scene.add(x);bm.set(bkey(b),x);}
+function delBlock(b){const x=bm.get(bkey(b));if(x){scene.remove(x);bm.delete(bkey(b));}}
+function send1(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o));}
+function place(){if(builder)send1({t:'place',x:cell.x,y:lv,z:cell.z,c:BC[bi]});}
+function remove(){if(builder)send1({t:'remove',x:cell.x,y:lv,z:cell.z});}
+function setLv(d){lv=Math.max(0,Math.min(9,lv+d));}
+function setCol(){bi=(bi+1)%BC.length;$('bCol').style.background=BC[bi];$('bCol').style.color=bi==6?'#000':'#fff';}
+$('bPlace').onclick=place;$('bRem').onclick=remove;$('bUp').onclick=()=>setLv(1);$('bDn').onclick=()=>setLv(-1);$('bCol').onclick=setCol;
+$('bCol').style.background=BC[0];
+$('codeBtn').onclick=()=>{const c=prompt('Digite o código:');if(c)send1({t:'code',code:c});};
+
 function makeAvatar(name,color){const g=new THREE.Group(),m=new THREE.MeshLambertMaterial({color});
  const body=new THREE.Mesh(new THREE.CylinderGeometry(.4,.4,1,16),m);body.position.y=.8;g.add(body);
  const head=new THREE.Mesh(new THREE.SphereGeometry(.4,16,12),m);head.position.y=1.5;g.add(head);
@@ -86,6 +112,12 @@ function connect(name,color){
  ws.onmessage=e=>{const m=JSON.parse(e.data);
   if(m.t==='init')myId=m.id;
   else if(m.t==='chat')log(m.name,m.text);
+  else if(m.t==='blocks')m.list.forEach(addBlock);
+  else if(m.t==='add')addBlock(m.b);
+  else if(m.t==='del')delBlock(m.b);
+  else if(m.t==='builder'){
+   if(m.ok){builder=true;$('bp').style.display='flex';$('codeBtn').style.display='none';log('Sistema','Modo Construtor liberado! O contorno branco mostra onde o bloco vai.');}
+   else log('Sistema','Código incorreto.');}
   else if(m.t==='state'){$('cnt').textContent=m.players.length;const seen=new Set();
    m.players.forEach(p=>{if(p.id===myId)return;seen.add(p.id);let o=others.get(p.id);
     if(!o){o={g:makeAvatar(p.name,p.color),tx:p.x,tz:p.z,try:p.ry};o.g.position.set(p.x,0,p.z);others.set(p.id,o);}
@@ -95,7 +127,9 @@ function connect(name,color){
 function send(){const t=$('msg').value.trim();if(!t||!ws||ws.readyState!==1)return;$('msg').value='';ws.send(JSON.stringify({t:'chat',text:t}));}
 $('send').onclick=send;
 $('msg').addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter')send();});
-addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;
+ if(builder&&!e.repeat){if(k==='e')place();else if(k==='q')remove();else if(k==='r')setLv(1);else if(k==='f')setLv(-1);}});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 
 let drag=null;
 ren.domElement.addEventListener('pointerdown',e=>{
@@ -107,7 +141,10 @@ addEventListener('pointermove',e=>{
 addEventListener('pointerup',e=>{if(joy&&e.pointerId===joy.id)joy=null;if(drag&&e.pointerId===drag.id)drag=null;});
 
 const R=.45,SP=7;
-const blocked=(x,z)=>solids.some(b=>x+R>b[0]&&x-R<b[2]&&z+R>b[1]&&z-R<b[3]);
+function blocked(x,z){
+ for(const b of solids)if(x+R>b[0]&&x-R<b[2]&&z+R>b[1]&&z-R<b[3])return true;
+ for(const m of bm.values()){const b=m.userData.r;if(x+R>b[0]&&x-R<b[2]&&z+R>b[1]&&z-R<b[3])return true;}
+ return false;}
 let prev=performance.now(),lastSend=0;
 function loop(t){const dt=Math.min(.05,(t-prev)/1000);prev=t;
  if(avatar0.g){
@@ -120,6 +157,9 @@ function loop(t){const dt=Math.min(.05,(t-prev)/1000);prev=t;
    const nz=Math.max(-198,Math.min(198,me.z+dz));if(!blocked(me.x,nz))me.z=nz;
    me.ry=Math.atan2(dx,dz);}
   const g=avatar0.g;g.position.set(me.x,0,me.z);g.rotation.y=me.ry;
+  if(builder){cell.x=Math.max(-99,Math.min(99,Math.round((me.x+Math.sin(me.ry)*2.5)/2)));
+   cell.z=Math.max(-99,Math.min(99,Math.round((me.z+Math.cos(me.ry)*2.5)/2)));
+   ghost.visible=true;ghost.position.set(cell.x*2,lv*2+1,cell.z*2);}
   if(ws&&ws.readyState===1&&t-lastSend>100){lastSend=t;ws.send(JSON.stringify({t:'move',x:+me.x.toFixed(2),z:+me.z.toFixed(2),ry:+me.ry.toFixed(2)}));}
   const d=9;cam.position.set(me.x+Math.sin(yaw)*Math.cos(pitch)*d,Math.sin(pitch)*d+1.5,me.z+Math.cos(yaw)*Math.cos(pitch)*d);
   cam.lookAt(me.x,1.5,me.z);
