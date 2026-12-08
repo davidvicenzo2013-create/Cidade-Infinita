@@ -9,14 +9,17 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#222;color:#fff;font-family:system-ui,sans-serif;touch-action:none}
 canvas{display:block}
 #hud{position:fixed;left:8px;bottom:8px;width:min(420px,calc(100% - 16px))}
-#log{font-size:13px;margin-bottom:6px;display:flex;flex-direction:column;justify-content:flex-end;max-height:130px;overflow:hidden;pointer-events:none}
+#log{font-size:13px;margin-bottom:6px;max-height:130px;overflow-y:auto;touch-action:pan-y}
 #log div{background:rgba(0,0,0,.6);padding:3px 8px;border-radius:8px;margin-top:2px;width:fit-content;max-width:100%;word-break:break-word}
 #row{display:flex;gap:6px}
 input,button{font-size:16px;border:0;border-radius:10px;padding:10px}
 input{background:rgba(0,0,0,.65);color:#fff;outline:0;min-width:0}
 #msg{flex:1}button{background:#4f8cff;color:#fff}
+#row .sc{padding:10px 12px;background:rgba(0,0,0,.6)}
 #top{position:fixed;top:8px;left:8px;font-size:12px;background:rgba(0,0,0,.6);padding:5px 10px;border-radius:10px}
-#codeBtn{position:fixed;top:8px;right:8px;padding:6px 10px;font-size:14px;background:rgba(0,0,0,.6)}
+#ctl{position:fixed;top:8px;right:8px;display:flex;gap:6px}
+#ctl button{padding:6px 10px;font-size:15px;background:rgba(0,0,0,.6)}
+#bBld{display:none}
 #bp{position:fixed;right:8px;bottom:70px;display:none;flex-direction:column;gap:6px}
 #bp button{padding:8px 12px;font-size:14px}
 #login{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,10,12,.9);z-index:5}
@@ -30,9 +33,9 @@ input{background:rgba(0,0,0,.65);color:#fff;outline:0;min-width:0}
 </head>
 <body>
 <div id="top">Cidade Infinita · <span id="cnt">0</span> online · <span id="day"></span></div>
-<button id="codeBtn">🔑 Código</button>
+<div id="ctl"><button id="bChat">💬</button><button id="bZin">＋</button><button id="bZout">－</button><button id="bBld">🔨</button><button id="codeBtn">🔑</button></div>
 <div id="bp"><button id="bPlace">Colocar (E)</button><button id="bRem">Remover (Q)</button><button id="bUp">▲ Altura (R)</button><button id="bDn">▼ Altura (F)</button><button id="bCol">Cor</button></div>
-<div id="hud"><div id="log"></div><div id="row"><input id="msg" maxlength="120" placeholder="Digite e envie…" autocomplete="off"><button id="send">Enviar</button></div></div>
+<div id="hud"><div id="log"></div><div id="row"><button class="sc" id="sUp">▲</button><button class="sc" id="sDn">▼</button><input id="msg" maxlength="120" placeholder="Digite e envie…" autocomplete="off"><button id="send">Enviar</button></div></div>
 <div id="login"><div id="box"><h1>Cidade Infinita</h1><p>Escolha seu nome e sua cor</p>
 <input id="nm" maxlength="14" placeholder="Nome do avatar" autocomplete="off"><div id="cols"></div><button class="go" id="go">Entrar</button></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -47,7 +50,7 @@ const STRUCTURES = [
 // ======================================================
 const $=id=>document.getElementById(id), COLORS=['#ff5a5f','#ffb347','#f4e04d','#5ad17a','#4f8cff','#b57bff'];
 const BC=[...COLORS,'#dddddd','#555555'];
-let myColor=COLORS[4];
+let myColor=COLORS[4],myName='Eu',dist=9;
 COLORS.forEach((c,i)=>{const b=document.createElement('button');b.className='sw'+(i==4?' on':'');b.style.background=c;
  b.onclick=()=>{myColor=c;document.querySelectorAll('.sw').forEach(s=>s.classList.remove('on'));b.classList.add('on')};$('cols').appendChild(b)});
 $('day').textContent='Dia '+Math.max(...STRUCTURES.map(s=>s.day));
@@ -89,38 +92,58 @@ function place(){if(builder)send1({t:'place',x:cell.x,y:lv,z:cell.z,c:BC[bi]});}
 function remove(){if(builder)send1({t:'remove',x:cell.x,y:lv,z:cell.z});}
 function setLv(d){lv=Math.max(0,Math.min(9,lv+d));}
 function setCol(){bi=(bi+1)%BC.length;$('bCol').style.background=BC[bi];$('bCol').style.color=bi==6?'#000':'#fff';}
+function setBuilder(on){builder=on;$('bp').style.display=on?'flex':'none';ghost.visible=on;$('bBld').style.opacity=on?1:.5;send1({t:'bmode',on});}
 $('bPlace').onclick=place;$('bRem').onclick=remove;$('bUp').onclick=()=>setLv(1);$('bDn').onclick=()=>setLv(-1);$('bCol').onclick=setCol;
 $('bCol').style.background=BC[0];
 $('codeBtn').onclick=()=>{const c=prompt('Digite o código:');if(c)send1({t:'code',code:c});};
+$('bBld').onclick=()=>setBuilder(!builder);
+$('bChat').onclick=()=>{const h=$('hud');h.style.display=h.style.display==='none'?'':'none';};
+$('bZin').onclick=()=>{dist=Math.max(3,dist-2)};
+$('bZout').onclick=()=>{dist=Math.min(30,dist+2)};
+$('sUp').onclick=()=>{$('log').scrollTop-=60};
+$('sDn').onclick=()=>{$('log').scrollTop+=60};
 
-function makeAvatar(name,color){const g=new THREE.Group(),m=new THREE.MeshLambertMaterial({color});
+function avLabel(name,admin){const c=document.createElement('canvas');c.width=512;c.height=96;const x=c.getContext('2d');
+ x.font='bold 28px system-ui';x.textAlign='left';x.lineWidth=6;x.strokeStyle='#000';
+ const tag=admin?'[ADMIN] ':'',w1=x.measureText(tag).width,w2=x.measureText(name).width,sx=256-(w1+w2)/2;
+ if(tag){x.strokeText(tag,sx,60);x.fillStyle='#ffd23f';x.fillText(tag,sx,60);}
+ x.strokeText(name,sx+w1,60);x.fillStyle='#fff';x.fillText(name,sx+w1,60);
+ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));s.scale.set(6,1.1,1);s.position.y=2.5;return s;}
+function setLabel(g,name,admin){const o=g.userData.l;if(o){g.remove(o);o.material.map.dispose();o.material.dispose();}
+ const l=avLabel(name,admin);g.add(l);g.userData.l=l;}
+function makeAvatar(name,color,admin){const g=new THREE.Group(),m=new THREE.MeshLambertMaterial({color});
  const body=new THREE.Mesh(new THREE.CylinderGeometry(.4,.4,1,16),m);body.position.y=.8;g.add(body);
  const head=new THREE.Mesh(new THREE.SphereGeometry(.4,16,12),m);head.position.y=1.5;g.add(head);
  const nose=new THREE.Mesh(new THREE.BoxGeometry(.2,.15,.3),new THREE.MeshLambertMaterial({color:0x111111}));nose.position.set(0,1.5,.4);g.add(nose);
- const l=label(name);l.scale.set(3,1.1,1);l.position.y=2.5;g.add(l);g.userData.l=l;scene.add(g);return g;}
+ setLabel(g,name,admin);scene.add(g);return g;}
 
 let myId=null,ws=null,me={x:0,z:3,ry:0},yaw=0,pitch=.35;const others=new Map(),keys={};let joy=null;
-const log=(n,t)=>{const d=document.createElement('div'),b=document.createElement('b');b.textContent=n+': ';d.append(b,document.createTextNode(t));
- const L=$('log');L.appendChild(d);while(L.children.length>6)L.firstChild.remove();};
+const log=(n,t,admin)=>{const d=document.createElement('div');
+ if(admin){const a=document.createElement('b');a.textContent='[ADMIN] ';a.style.color='#ffd23f';d.append(a);}
+ const b=document.createElement('b');b.textContent=n+': ';d.append(b,document.createTextNode(t));
+ const L=$('log');L.appendChild(d);while(L.children.length>80)L.firstChild.remove();L.scrollTop=L.scrollHeight;};
 const avatar0={g:null};
 
-$('go').onclick=()=>{const name=$('nm').value.trim().slice(0,14);$('login').style.display='none';
- avatar0.g=makeAvatar(name||'Eu',myColor);connect(name,myColor);};
+$('go').onclick=()=>{const name=$('nm').value.trim().slice(0,14);myName=name||'Eu';$('login').style.display='none';
+ avatar0.g=makeAvatar(myName,myColor,false);connect(name,myColor);};
 function connect(name,color){
  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
  ws.onopen=()=>ws.send(JSON.stringify({t:'join',name,color}));
  ws.onmessage=e=>{const m=JSON.parse(e.data);
   if(m.t==='init')myId=m.id;
-  else if(m.t==='chat')log(m.name,m.text);
+  else if(m.t==='chat')log(m.name,m.text,m.admin);
   else if(m.t==='blocks')m.list.forEach(addBlock);
   else if(m.t==='add')addBlock(m.b);
   else if(m.t==='del')delBlock(m.b);
   else if(m.t==='builder'){
-   if(m.ok){builder=true;$('bp').style.display='flex';$('codeBtn').style.display='none';log('Sistema','Modo Construtor liberado! O contorno branco mostra onde o bloco vai.');}
+   if(m.ok){builder=true;$('bp').style.display='flex';$('bBld').style.display='block';$('bBld').style.opacity=1;$('codeBtn').style.display='none';
+    if(m.admin){setLabel(avatar0.g,myName,true);log('Sistema','Você agora é ADMIN!');}
+    log('Sistema','Construtor liberado! Use o botão 🔨 para ligar e desligar.');}
    else log('Sistema','Código incorreto.');}
   else if(m.t==='state'){$('cnt').textContent=m.players.length;const seen=new Set();
    m.players.forEach(p=>{if(p.id===myId)return;seen.add(p.id);let o=others.get(p.id);
-    if(!o){o={g:makeAvatar(p.name,p.color),tx:p.x,tz:p.z,try:p.ry};o.g.position.set(p.x,0,p.z);others.set(p.id,o);}
+    if(!o){o={g:makeAvatar(p.name,p.color,p.admin),tx:p.x,tz:p.z,try:p.ry,admin:!!p.admin};o.g.position.set(p.x,0,p.z);others.set(p.id,o);}
+    else if(o.admin!==!!p.admin){o.admin=!!p.admin;setLabel(o.g,p.name,o.admin);}
     o.tx=p.x;o.tz=p.z;o.try=p.ry;});
    for(const[id,o]of others)if(!seen.has(id)){scene.remove(o.g);others.delete(id);}}};
  ws.onclose=()=>{log('Sistema','Desconectado. Recarregue a página.');};}
@@ -132,6 +155,7 @@ addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;
 addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 
 let drag=null;
+ren.domElement.addEventListener('wheel',e=>{dist=Math.max(3,Math.min(30,dist+Math.sign(e.deltaY)*1.5));});
 ren.domElement.addEventListener('pointerdown',e=>{
  if(e.pointerType==='touch'&&e.clientX<innerWidth/2)joy={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0};
  else drag={id:e.pointerId,x:e.clientX,y:e.clientY};});
@@ -161,7 +185,7 @@ function loop(t){const dt=Math.min(.05,(t-prev)/1000);prev=t;
    cell.z=Math.max(-99,Math.min(99,Math.round((me.z+Math.cos(me.ry)*2.5)/2)));
    ghost.visible=true;ghost.position.set(cell.x*2,lv*2+1,cell.z*2);}
   if(ws&&ws.readyState===1&&t-lastSend>100){lastSend=t;ws.send(JSON.stringify({t:'move',x:+me.x.toFixed(2),z:+me.z.toFixed(2),ry:+me.ry.toFixed(2)}));}
-  const d=9;cam.position.set(me.x+Math.sin(yaw)*Math.cos(pitch)*d,Math.sin(pitch)*d+1.5,me.z+Math.cos(yaw)*Math.cos(pitch)*d);
+  const d=dist;cam.position.set(me.x+Math.sin(yaw)*Math.cos(pitch)*d,Math.sin(pitch)*d+1.5,me.z+Math.cos(yaw)*Math.cos(pitch)*d);
   cam.lookAt(me.x,1.5,me.z);
  } else {cam.position.set(0,10,25);cam.lookAt(0,2,0);}
  others.forEach(o=>{const g=o.g,k=Math.min(1,dt*10);g.position.x+=(o.tx-g.position.x)*k;g.position.z+=(o.tz-g.position.z)*k;
