@@ -2,6 +2,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const { WebSocketServer } = require('ws');
 const PUB = path.join(__dirname, 'public'), PORT = process.env.PORT || 3000;
 const BUILDER_CODE = process.env.BUILDER_CODE || '';
+const ADMIN_CODE = process.env.ADMIN_CODE || '';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
 
 const server = http.createServer((req, res) => {
@@ -27,7 +28,7 @@ const all = o => { const s = JSON.stringify(o); wss.clients.forEach(c => c.ready
 
 wss.on('connection', ws => {
   const id = nextId++;
-  const p = { id, name: 'Jogador' + id, color: COLORS[4], x: 0, z: 0, ry: 0, lastChat: 0, lastBuild: 0, builder: false, tries: 0 };
+  const p = { id, name: 'Jogador' + id, color: COLORS[4], x: 0, z: 0, ry: 0, lastChat: 0, lastBuild: 0, builder: false, unlocked: false, admin: false, tries: 0 };
   players.set(id, p);
   ws.send(JSON.stringify({ t: 'init', id }));
   ws.send(JSON.stringify({ t: 'blocks', list: [...blocks.values()] }));
@@ -42,12 +43,17 @@ wss.on('connection', ws => {
       const now = Date.now(), text = clean(m.text, 120);
       if (!text || now - p.lastChat < 700) return;
       p.lastChat = now;
-      all({ t: 'chat', id, name: p.name, text });
+      all({ t: 'chat', id, name: p.name, text, admin: p.admin });
     } else if (m.t === 'code') {
       if (++p.tries > 5) return;
-      const ok = BUILDER_CODE !== '' && String(m.code).trim() === BUILDER_CODE;
-      if (ok) p.builder = true;
-      ws.send(JSON.stringify({ t: 'builder', ok }));
+      const c = String(m.code).trim();
+      const a = ADMIN_CODE !== '' && c === ADMIN_CODE;
+      const b = BUILDER_CODE !== '' && c === BUILDER_CODE;
+      if (a) { p.admin = true; p.unlocked = true; p.builder = true; }
+      else if (b) { p.unlocked = true; p.builder = true; }
+      ws.send(JSON.stringify({ t: 'builder', ok: a || b, admin: a }));
+    } else if (m.t === 'bmode') {
+      p.builder = p.unlocked && !!m.on;
     } else if ((m.t === 'place' || m.t === 'remove') && p.builder) {
       const now = Date.now(); if (now - p.lastBuild < 80) return; p.lastBuild = now;
       const x = gi(m.x, -99, 99), y = gi(m.y, 0, 9), z = gi(m.z, -99, 99), k = x + ',' + y + ',' + z;
@@ -61,7 +67,7 @@ wss.on('connection', ws => {
 });
 
 setInterval(() => {
-  const list = [...players.values()].map(({ id, name, color, x, z, ry }) => ({ id, name, color, x, z, ry }));
+  const list = [...players.values()].map(({ id, name, color, x, z, ry, admin }) => ({ id, name, color, x, z, ry, admin }));
   all({ t: 'state', players: list });
 }, 100);
 
