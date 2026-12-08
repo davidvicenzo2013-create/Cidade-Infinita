@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Cidade Infinita</title>
+<meta name="description" content="Jogo multiplayer 3D no navegador: escolha um nome, explore uma cidade cinza gigante e converse com outros jogadores. Uma estrutura nova por dia.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#222;color:#fff;font-family:system-ui,sans-serif;touch-action:none}
+canvas{display:block}
+#hud{position:fixed;left:8px;bottom:8px;width:min(420px,calc(100% - 16px))}
+#log{font-size:13px;margin-bottom:6px;display:flex;flex-direction:column;justify-content:flex-end;max-height:130px;overflow:hidden;pointer-events:none}
+#log div{background:rgba(0,0,0,.6);padding:3px 8px;border-radius:8px;margin-top:2px;width:fit-content;max-width:100%;word-break:break-word}
+#row{display:flex;gap:6px}
+input,button{font-size:16px;border:0;border-radius:10px;padding:10px}
+input{background:rgba(0,0,0,.65);color:#fff;outline:0;min-width:0}
+#msg{flex:1}button{background:#4f8cff;color:#fff}
+#top{position:fixed;top:8px;left:8px;font-size:12px;background:rgba(0,0,0,.6);padding:5px 10px;border-radius:10px}
+#login{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,10,12,.9);z-index:5}
+#box{background:#2a2a2e;padding:22px;border-radius:16px;width:min(320px,86vw);text-align:center}
+#box h1{margin:0 0 4px}#box p{margin:0 0 14px;font-size:13px;opacity:.7}
+#box input{width:100%;box-sizing:border-box;margin-bottom:12px;background:#38383d}
+#cols{display:flex;gap:8px;justify-content:center;margin-bottom:14px}
+.sw{width:30px;height:30px;border-radius:50%;border:3px solid transparent;padding:0}.sw.on{border-color:#fff}
+#box button.go{width:100%}
+</style>
+</head>
+<body>
+<div id="top">Cidade Infinita · <span id="cnt">0</span> online · <span id="day"></span></div>
+<div id="hud"><div id="log"></div><div id="row"><input id="msg" maxlength="120" placeholder="Digite e envie…" autocomplete="off"><button id="send">Enviar</button></div></div>
+<div id="login"><div id="box"><h1>Cidade Infinita</h1><p>Escolha seu nome e sua cor</p>
+<input id="nm" maxlength="14" placeholder="Nome do avatar" autocomplete="off"><div id="cols"></div><button class="go" id="go">Entrar</button></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ===== ESTRUTURAS: adicione uma nova por dia aqui =====
+const STRUCTURES = [
+  {day:1, name:"Casa Vermelha", color:0xb5483f, solid:true, boxes:[
+    [0,-6,12,.6,4],[-6,0,.6,12,4],[6,0,.6,12,4],[-4,6,4,.6,4],[4,6,4,.6,4],[0,6,2,.6,1]]},
+  {day:1, name:"Pilares", color:0xdddddd, solid:true, boxes:[
+    [-20,-10,1.5,1.5,8],[-14,-10,1.5,1.5,8],[-8,-10,1.5,1.5,8],[-20,-4,1.5,1.5,8],[-14,-4,1.5,1.5,8],[-8,-4,1.5,1.5,8]]},
+];
+// ======================================================
+const $=id=>document.getElementById(id), COLORS=['#ff5a5f','#ffb347','#f4e04d','#5ad17a','#4f8cff','#b57bff'];
+let myColor=COLORS[4];
+COLORS.forEach((c,i)=>{const b=document.createElement('button');b.className='sw'+(i==4?' on':'');b.style.background=c;
+ b.onclick=()=>{myColor=c;document.querySelectorAll('.sw').forEach(s=>s.classList.remove('on'));b.classList.add('on')};$('cols').appendChild(b)});
+$('day').textContent='Dia '+Math.max(...STRUCTURES.map(s=>s.day));
+
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xa9a9ad);scene.fog=new THREE.Fog(0xa9a9ad,40,160);
+const cam=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,400);
+const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);ren.setPixelRatio(Math.min(devicePixelRatio,2));
+document.body.prepend(ren.domElement);
+addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)});
+scene.add(new THREE.HemisphereLight(0xffffff,0x666668,.9));
+const sun=new THREE.DirectionalLight(0xffffff,.6);sun.position.set(30,60,20);scene.add(sun);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.MeshLambertMaterial({color:0x8a8a8c}));
+floor.rotation.x=-Math.PI/2;scene.add(floor);
+const grid=new THREE.GridHelper(400,200,0x777779,0x7d7d7f);grid.position.y=.01;scene.add(grid);
+
+const solids=[];
+function label(text,color){const c=document.createElement('canvas');c.width=256;c.height=96;const x=c.getContext('2d');
+ x.font='bold 28px system-ui';x.textAlign='center';x.lineWidth=6;x.strokeStyle='#000';x.fillStyle=color||'#fff';
+ x.strokeText(text,128,60);x.fillText(text,128,60);const t=new THREE.CanvasTexture(c);
+ return new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthTest:false}));}
+STRUCTURES.forEach(s=>{const m=new THREE.MeshLambertMaterial({color:s.color});let cx=0,cz=0;
+ s.boxes.forEach(([x,z,w,d,h])=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);b.position.set(x,h/2,z);scene.add(b);
+  if(s.solid)solids.push([x-w/2,z-d/2,x+w/2,z+d/2]);cx+=x;cz+=z;});
+ const l=label(s.name+' (dia '+s.day+')');l.scale.set(8,3,1);l.position.set(cx/s.boxes.length,9,cz/s.boxes.length);scene.add(l);});
+
+function makeAvatar(name,color){const g=new THREE.Group(),m=new THREE.MeshLambertMaterial({color});
+ const body=new THREE.Mesh(new THREE.CylinderGeometry(.4,.4,1,16),m);body.position.y=.8;g.add(body);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.4,16,12),m);head.position.y=1.5;g.add(head);
+ const nose=new THREE.Mesh(new THREE.BoxGeometry(.2,.15,.3),new THREE.MeshLambertMaterial({color:0x111111}));nose.position.set(0,1.5,.4);g.add(nose);
+ const l=label(name);l.scale.set(3,1.1,1);l.position.y=2.5;g.add(l);g.userData.l=l;scene.add(g);return g;}
+
+let myId=null,ws=null,me={x:0,z:3,ry:0},yaw=0,pitch=.35;const others=new Map(),keys={};let joy=null;
+const log=(n,t)=>{const d=document.createElement('div'),b=document.createElement('b');b.textContent=n+': ';d.append(b,document.createTextNode(t));
+ const L=$('log');L.appendChild(d);while(L.children.length>6)L.firstChild.remove();};
+const avatar0={g:null};
+
+$('go').onclick=()=>{const name=$('nm').value.trim().slice(0,14);$('login').style.display='none';
+ avatar0.g=makeAvatar(name||'Eu',myColor);connect(name,myColor);};
+function connect(name,color){
+ ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+ ws.onopen=()=>ws.send(JSON.stringify({t:'join',name,color}));
+ ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.t==='init')myId=m.id;
+  else if(m.t==='chat')log(m.name,m.text);
+  else if(m.t==='state'){$('cnt').textContent=m.players.length;const seen=new Set();
+   m.players.forEach(p=>{if(p.id===myId)return;seen.add(p.id);let o=others.get(p.id);
+    if(!o){o={g:makeAvatar(p.name,p.color),tx:p.x,tz:p.z,try:p.ry};o.g.position.set(p.x,0,p.z);others.set(p.id,o);}
+    o.tx=p.x;o.tz=p.z;o.try=p.ry;});
+   for(const[id,o]of others)if(!seen.has(id)){scene.remove(o.g);others.delete(id);}}};
+ ws.onclose=()=>{log('Sistema','Desconectado. Recarregue a página.');};}
+function send(){const t=$('msg').value.trim();if(!t||!ws||ws.readyState!==1)return;$('msg').value='';ws.send(JSON.stringify({t:'chat',text:t}));}
+$('send').onclick=send;
+$('msg').addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter')send();});
+addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+
+let drag=null;
+ren.domElement.addEventListener('pointerdown',e=>{
+ if(e.pointerType==='touch'&&e.clientX<innerWidth/2)joy={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0};
+ else drag={id:e.pointerId,x:e.clientX,y:e.clientY};});
+addEventListener('pointermove',e=>{
+ if(joy&&e.pointerId===joy.id){joy.dx=(e.clientX-joy.x)/50;joy.dy=(e.clientY-joy.y)/50;}
+ else if(drag&&e.pointerId===drag.id){yaw-=(e.clientX-drag.x)*.006;pitch=Math.max(.05,Math.min(1.2,pitch+(e.clientY-drag.y)*.005));drag.x=e.clientX;drag.y=e.clientY;}});
+addEventListener('pointerup',e=>{if(joy&&e.pointerId===joy.id)joy=null;if(drag&&e.pointerId===drag.id)drag=null;});
+
+const R=.45,SP=7;
+const blocked=(x,z)=>solids.some(b=>x+R>b[0]&&x-R<b[2]&&z+R>b[1]&&z-R<b[3]);
+let prev=performance.now(),lastSend=0;
+function loop(t){const dt=Math.min(.05,(t-prev)/1000);prev=t;
+ if(avatar0.g){
+  let ix=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),iz=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+  if(joy){const l=Math.hypot(joy.dx,joy.dy);if(l>.15){const k=Math.min(1,l)/l;ix=joy.dx*k;iz=joy.dy*k;}}
+  const l=Math.hypot(ix,iz);
+  if(l>0){ix/=Math.max(1,l);iz/=Math.max(1,l);
+   const s=Math.sin(yaw),c=Math.cos(yaw),dx=(ix*c+iz*s)*SP*dt,dz=(-ix*s+iz*c)*SP*dt;
+   const nx=Math.max(-198,Math.min(198,me.x+dx));if(!blocked(nx,me.z))me.x=nx;
+   const nz=Math.max(-198,Math.min(198,me.z+dz));if(!blocked(me.x,nz))me.z=nz;
+   me.ry=Math.atan2(dx,dz);}
+  const g=avatar0.g;g.position.set(me.x,0,me.z);g.rotation.y=me.ry;
+  if(ws&&ws.readyState===1&&t-lastSend>100){lastSend=t;ws.send(JSON.stringify({t:'move',x:+me.x.toFixed(2),z:+me.z.toFixed(2),ry:+me.ry.toFixed(2)}));}
+  const d=9;cam.position.set(me.x+Math.sin(yaw)*Math.cos(pitch)*d,Math.sin(pitch)*d+1.5,me.z+Math.cos(yaw)*Math.cos(pitch)*d);
+  cam.lookAt(me.x,1.5,me.z);
+ } else {cam.position.set(0,10,25);cam.lookAt(0,2,0);}
+ others.forEach(o=>{const g=o.g,k=Math.min(1,dt*10);g.position.x+=(o.tx-g.position.x)*k;g.position.z+=(o.tz-g.position.z)*k;
+  let a=o.try-g.rotation.y;a=Math.atan2(Math.sin(a),Math.cos(a));g.rotation.y+=a*k;});
+ ren.render(scene,cam);requestAnimationFrame(loop);}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
