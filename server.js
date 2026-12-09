@@ -25,8 +25,8 @@ const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f\u200b-\u200f\u20
 const num = (v, d) => (Number.isFinite(+v) ? Math.max(-200, Math.min(200, +v)) : d);
 const gi = (v, a, b) => Math.max(a, Math.min(b, Math.round(Number(v) || 0)));
 const COLORS = ['#ff5a5f', '#ffb347', '#f4e04d', '#5ad17a', '#4f8cff', '#b57bff'];
-const SKINS1 = ['skin1', 'skin2'];   // liberadas por SKIN_CODE
-const SKINS2 = ['skin3'];            // liberadas por SKIN_CODE2 (1x1x1x1 Egg)
+const SKINS1 = ['skin1', 'skin2'];   // liberadas por SKIN_CODE (e pelo admin)
+const SKINS2 = ['skin3'];            // liberada SOMENTE por SKIN_CODE2 (1x1x1x1 Egg)
 const BC = [...COLORS, '#dddddd', '#555555'];
 const all = o => { const s = JSON.stringify(o); wss.clients.forEach(c => c.readyState === 1 && c.send(s)); };
 
@@ -66,7 +66,7 @@ wss.on('connection', ws => {
       if (++p.tries > 8) return;
       const c = String(m.code).trim(), eq = k => k !== '' && c === k;
       const a = eq(ADMIN_CODE), b = eq(BUILDER_CODE), s = eq(SKIN_CODE), s2 = eq(SKIN_CODE2);
-      if (a) { p.admin = true; p.unlocked = true; p.builder = true; [...SKINS1, ...SKINS2].forEach(k => p.owned.add(k)); }
+      if (a) { p.admin = true; p.unlocked = true; p.builder = true; SKINS1.forEach(k => p.owned.add(k)); }
       else if (b) { p.unlocked = true; p.builder = true; }
       if (s) SKINS1.forEach(k => p.owned.add(k));
       if (s2) SKINS2.forEach(k => p.owned.add(k));
