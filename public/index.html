@@ -27,8 +27,8 @@ input{background:rgba(0,0,0,.65);color:#fff;outline:0;min-width:0}
 #nrow input{flex:1;font-size:14px;padding:6px 8px;background:#38383d}
 #nrow button{width:auto;height:auto;border-radius:10px;padding:6px 10px;font-size:14px;border:0;background:#4f8cff}
 #rc{position:fixed;right:8px;bottom:70px;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
-#bp{display:none;grid-template-columns:1fr 1fr;gap:6px}
-#bp button{padding:8px 10px;font-size:13px}
+#bp{display:none;grid-template-columns:repeat(3,1fr);gap:4px;max-height:calc(100vh - 200px);overflow-y:auto;touch-action:pan-y}
+#bp button{padding:6px 6px;font-size:12px}
 #jp{display:flex;gap:8px}
 #jp button{padding:14px 18px;font-size:16px;font-weight:600;background:rgba(79,140,255,.9);border-radius:14px;user-select:none;-webkit-user-select:none}
 #bDn2{display:none}
@@ -39,6 +39,7 @@ input{background:rgba(0,0,0,.65);color:#fff;outline:0;min-width:0}
 #cols{display:flex;gap:8px;justify-content:center;margin-bottom:14px}
 .sw{width:30px;height:30px;border-radius:50%;border:3px solid transparent;padding:0}.sw.on{border-color:#fff}
 #box button.go{width:100%}
+@media (max-height:500px){#rc{bottom:62px}#bp button{padding:4px 6px;font-size:11px}#jp button{padding:8px 14px;font-size:14px}}
 </style>
 </head>
 <body>
